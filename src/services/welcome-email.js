@@ -40,3 +40,93 @@ export async function sendWelcomeEmail(userEmail, username, otp) {
   console.log("Message sent: %s", info.messageId);
   return info;
 }
+
+export async function sendTransactionCompleteEmail(userEmail  , name , amount , toAccount){
+
+
+  const subject = `Transaction Completed - ${currency} ${formattedAmount}`;
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #222;">
+      <h2>Transaction Completed</h2>
+      <p>Hi ${name || "Customer"},</p>
+      <p>Your transaction has been completed and recorded in the ledger.</p>
+      <table cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse;">
+        ${
+          referenceId
+            ? `<tr><td><strong>Reference ID:</strong></td><td>${referenceId}</td></tr>`
+            : ""
+        }
+        <tr>
+          <td><strong>Account Name:</strong></td>
+          <td>${name || "N/A"}</td>
+        </tr>
+        <tr>
+          <td><strong>To Account:</strong></td>
+          <td>${toaccount}</td>
+        </tr>
+        <tr>
+          <td><strong>Amount:</strong></td>
+          <td>${currency} ${formattedAmount}</td>
+        </tr>
+        <tr>
+          <td><strong>Status:</strong></td>
+          <td>COMPLETED</td>
+        </tr>
+      </table>
+      <p style="margin-top: 16px; font-size: 12px; color: #666;">
+        If you did not initiate this transaction, please contact support immediately.
+      </p>
+    </div>
+  `;
+
+  return transporter.sendMail({
+    from: `"Banking System" <${process.env.EMAIL_USER}>`,
+    to: process.env.EMAIL_USER,
+    subject,
+    html,
+  });
+}
+
+
+
+export const sendTransactionFailedEmail = async ({ name, toaccount, amount }) => {
+
+  const subject = `Transaction Failed - ${formattedAmount}`;
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #222;">
+      <h2>Transaction Failed</h2>
+      <p>Hi ${name || "Customer"},</p>
+      <p>We were unable to complete your transaction. No funds were settled.</p>
+      <table cellpadding="6" cellspacing="0" border="0" style="border-collapse: collapse;">
+        <tr>
+          <td><strong>Account Name:</strong></td>
+          <td>${name || "N/A"}</td>
+        </tr>
+        <tr>
+          <td><strong>To Account:</strong></td>
+          <td>${toaccount}</td>
+        </tr>
+        <tr>
+          <td><strong>Amount:</strong></td>
+          <td>${formattedAmount}</td>
+        </tr>
+        <tr>
+          <td><strong>Status:</strong></td>
+          <td>FAILED</td>
+        </tr>
+      </table>
+      <p style="margin-top: 16px; font-size: 12px; color: #666;">
+        If this issue persists or you did not attempt this transaction, please contact support immediately.
+      </p>
+    </div>
+  `;
+
+  return transporter.sendMail({
+    from: `"Banking Support" <${process.env.EMAIL_USER}>`,
+    to: process.env.EMAIL_USER,
+    subject,
+    html,
+  });
+}
