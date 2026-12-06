@@ -3,16 +3,16 @@ import mongoose from 'mongoose'
 const ledgerSchema = new mongoose.Schema({
     account: {
         type: mongoose.Schema.ObjectId,
-        ref: "account",
+        ref: "user-account",
         required: [true, "Ledger must be associated with the desired account"],
         index: true,
-        immutable: trueA
+        immutable: true
     },
 
-    ammount: {
+    amount: {
         type: Number,
         required: [true, "Amount is needed for creating ledger entry "],
-        immustable: true
+        immutable: true
     },
     transaction: {
         type: mongoose.Schema.ObjectId,

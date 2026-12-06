@@ -1,7 +1,8 @@
-import { transactionModel } from "../models/transaction-model";
-import { ledgerModel } from "../models/ledgerSchema";
-import userModel from "../models/user-model";
-import { sendTransactionCompleteEmail, sendTransactionFailedEmail } from "../services/welcome-email";
+import { randomUUID } from "crypto";
+import { transactionModel } from "../models/transaction-model.js";
+import { ledgerModel } from "../models/ledgerSchema.js";
+import { useraccountmodel } from "../models/user-acc-model.js";
+import { sendTransactionCompleteEmail, sendTransactionFailedEmail } from "../services/welcome-email.js";
 import mongoose from 'mongoose'
 
 
@@ -14,17 +15,22 @@ export const transaction = async (req, resp) => {
    //1. Validate request
     if (!fromAccount || !idempotencykey || !toAccount || !amount) {
         return resp.status(400).json({
-            message: "Transaction cannot pe processed further. These are required : fromAccount, idempotencykey, toAccount  ,amount "
+            message: "These fields are required: fromAccount, idempotencykey, toAccount, amount"
         })
     }
 
-    const fromaccounts = await userModel.findOne({ _id: fromAccount })
+    if (amount <= 0) {
+        return resp.status(400).json({
+            message: "Amount must be greater than zero"
+        })
+    }
 
-    const ToAccounts = await userModel.findOne({ _id: toAccount })
+    const fromaccounts = await useraccountmodel.findById(fromAccount)
+    const ToAccounts = await useraccountmodel.findById(toAccount)
 
     if (!fromaccounts || !ToAccounts) {
         return resp.status(400).json({
-            message: "fromAcocunt Or ToAccount are missing"
+            message: "fromAccount or toAccount is missing"
         })
     }
 
@@ -35,6 +41,9 @@ export const transaction = async (req, resp) => {
     }
 
     //2. validate idempotencyKey
+
+    const transactionExistWithIdempotencykey =
+      await transactionModel.findOne({ idempotencykey })
 
     if (transactionExistWithIdempotencykey) {
       const { status } = transactionExistWithIdempotencykey;
@@ -70,7 +79,7 @@ export const transaction = async (req, resp) => {
 
     //3 . Now checking account status
 
-    if(senderAccount.status !=="ACTIVE" || reciverAccount.status !=="ACTIVE"){
+    if(fromaccounts.status !== "ACTIVE" || ToAccounts.status !== "ACTIVE"){
         return resp.status(400).json({
             message:"Sender Account & Reciever Account Must be ACTIVE"
         })
@@ -89,12 +98,12 @@ const balanceSummary = await ledgerModel.aggregate([
       _id: "$account",
       totalCredit: {
         $sum: {
-          $cond: [{ $eq: ["$type", "CREDIT"] }, "$ammount", 0],
+          $cond: [{ $eq: ["$type", "CREDIT"] }, "$amount", 0],
         },
       },
       totalDebit: {
         $sum: {
-          $cond: [{ $eq: ["$type", "DEBIT"] }, "$ammount", 0],
+          $cond: [{ $eq: ["$type", "DEBIT"] }, "$amount", 0],
         },
       },
     },
@@ -107,24 +116,84 @@ const currentBalance =
     : 0;
 
 
- if(currentBalance < ammount){
+  if(currentBalance < amount){
 return resp.status(400).json({
-    message: `Insufficient balance. Current Balance is  ${currentBalance}. Requested Amount is ${ammount}`,
+     message: `Insufficient balance. Current Balance is ${currentBalance}. Requested Amount is ${amount}`,
   });
  }
 
+ // 5 . Create transaction (PENDING)
+ const session = await mongoose.startSession()
 
-// 5 . Create transaction (PENDING)
+ try {
+   session.startTransaction()
 
-const session = await mongoose.startSession()
+   const [transaction] = await transactionModel.create([{
+     referenceId: randomUUID(),
+     fromAccount: fromaccounts._id,
+     toAccount: ToAccounts._id,
+     idempotencykey,
+     amount,
+     status: "PENDING"
+   }], { session })
 
-session.startTransaction()
+   await ledgerModel.create([
+     {
+       account: fromaccounts._id,
+       amount,
+       transaction: transaction._id,
+       type: "DEBIT"
+     },
+     {
+       account: ToAccounts._id,
+       amount,
+       type: "CREDIT",
+       transaction: transaction._id
+     }
+   ], { session })
 
-const transaction = await transactionModel.create({
-  fromAccount,
-  toAccount,
-  idempotencykey,
-  status:"PENDING"
-}, {session})
+   transaction.status = "COMPLETED";
+  await transaction.save({ session });
+
+  await session.commitTransaction();
+
+  // Transaction committed -> success email 
+  try {
+    await sendTransactionCompleteEmail({
+      fromEmail: fromaccounts.email,
+      toEmail: ToAccounts.email,
+      amount: ammount,
+      transactionId: transaction._id,
+    });
+  } catch (mailError) {
+    console.error("Success email error:", mailError.message);
+  }
+
+  return resp.status(201).json({
+    message: "Transaction completed successfully",
+    transaction,
+  });
+} catch (error) {
+  // Transaction fail/rollback -> failed/not-success email
+  await session.abortTransaction();
+
+  try {
+    await sendTransactionFailedEmail({
+      fromEmail: fromaccounts?.email,
+      toEmail: ToAccounts?.email,
+      amount: ammount,
+      reason: error.message,
+    });
+  } catch (mailError) {
+    console.error("Failed email error:", mailError.message);
+  }
+
+  return resp.status(500).json({
+    message: "Transaction failed",
+    error: error.message,
+  });
+} finally {
+  session.endSession();
+}
 
 }

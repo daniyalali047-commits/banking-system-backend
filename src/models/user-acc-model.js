@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 
 const accSchema = new mongoose.Schema({
     user:{
-        type:mongoose.Schema.Types.ObjectID,
+        type:mongoose.Schema.Types.ObjectId,
         ref:"User",
         required:[true , "Account must be belong to the user "],
         index:true
