@@ -29,4 +29,6 @@ const accSchema = new mongoose.Schema({
 
 
 accSchema.index({user:1 , status:1})
+
+
 export const useraccountmodel = mongoose.model("user-account" , accSchema)

@@ -6,7 +6,7 @@ const ledgerSchema = new mongoose.Schema({
         ref: "account",
         required: [true, "Ledger must be associated with the desired account"],
         index: true,
-        immutable: true
+        immutable: trueA
     },
 
     ammount: {
@@ -22,18 +22,21 @@ const ledgerSchema = new mongoose.Schema({
         immutable: true
     },
 
-    type: String,
-    enum: {
+    type:{
+        type:String,
+        enum: {
         values: ["CREDIT", "DEBIT"],
         message: "Type can either be CREDIT or DEBIT",
 
     },
     required: true,
     immutable: true
+    }
+
 
 })
 
-
+//Because ledger are single source of truth thus it cannot be changed further after it had been created 
 function preventledgermodification(){
     throw new Error("Ledger entries are immuatble and cannot be changed , modified , deleted");
     
