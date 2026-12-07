@@ -197,3 +197,70 @@ return resp.status(400).json({
 }
 
 }
+
+export const initaialFundingForUser = async (req, resp) => {
+  const { toAccount, amount, idempotencykey } = req.body;
+
+  if(!toAccount || !amount || !idempotencykey){
+    return resp.status(400).json({
+      message: "toAccount , amount and idempotencykey are required."
+    })
+  }
+
+  const ToAccount = await useraccountmodel.findById(toAccount);
+
+  if (!ToAccount) {
+    return resp.status(400).json({
+      message: "ToAccount does not exist",
+    });
+  }
+
+  const fromUserAccount = await useraccountmodel.findOne({
+    user: req.user._id,
+  });
+
+
+  if(!fromUserAccount){
+    return resp.status(400).json({
+      message: "System user does not exist",
+    });
+  }
+
+
+  const session = await mongoose.startSession()
+  session.startTransaction()
+
+  const transaction = await transactionModel.create({
+fromAccount:fromUserAccount._id,
+toAccount:ToAccount._id,
+amount,
+idempotencykey,
+status:"PENDING"
+  }, {session})
+
+
+  const debitLedgerEntries = await ledgerModel.create({
+    account:fromUserAccount._id,
+    amount,
+    type:"DEBIT",
+    transaction:transaction._id
+  }, {session})
+
+  const creditLedgerEntries = await ledgerModel.create({
+    account:ToAccount._id,
+     amount,
+    type:"CREDIT",
+    transaction:transaction._id
+  }, {session})
+
+  transaction.status = "COMPLETED"
+  await transaction.save({session})
+
+  await session.commitTransaction()
+  session.endSession()
+
+  return resp.status(201).json({
+    message:"Initial funding completed successfully",
+    transaction:transaction
+  })
+}

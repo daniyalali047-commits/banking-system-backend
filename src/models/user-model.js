@@ -27,18 +27,24 @@ const UserSchema = new mongoose.Schema(
       minlength: [8, "Password must be at least 8 characters"],
       select: false,
     },
-
-    isVerified:{
-      type:Boolean,
-      default:false
+    SystemUser: {
+      type: Boolean,
+      default: false,
+      immutable: true,
+      select: false
     },
 
-    otpHash:{
-      type:String
+    isVerified: {
+      type: Boolean,
+      default: false
     },
 
-    otpExpiry:{
-      type:Date
+    otpHash: {
+      type: String
+    },
+
+    otpExpiry: {
+      type: Date
     }
   },
   {
@@ -56,7 +62,7 @@ UserSchema.pre("save", async function () {
 
 UserSchema.methods.comparePassword = async function (password) {
   // console.log(password , this.password);
-  
+
   return await bcrypt.compare(password, this.password);
 };
 
