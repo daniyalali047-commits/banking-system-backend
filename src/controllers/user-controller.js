@@ -158,6 +158,33 @@ resp.status(200).json({
 //Route => /api/auth/login
 
 export const LoginController = async (req, resp) => {
+  // const authHeader = req.headers.authorization;
+  // const bearerToken =
+  //   authHeader && authHeader.startsWith("Bearer ")
+  //     ? authHeader.split(" ")[1]
+  //     : null;
+  // const existingToken = req.cookies?.token || bearerToken;
+
+  // if (existingToken) {
+  //   try {
+  //     const decodedToken = jwt.verify(existingToken, process.env.JWT_SECRET);
+  //     const loggedInUser = await userModel.findById(decodedToken.userId).select("-password");
+
+  //     if (loggedInUser) {
+  //       return resp.status(200).json({
+  //         message: "Already logged in",
+  //         user: {
+  //           _id: loggedInUser._id,
+  //           email: loggedInUser.email,
+  //           username: loggedInUser.username,
+  //         },
+  //       });
+  //     }
+  //   } catch {
+  //     // Invalid or expired tokens should not prevent a fresh login.
+  //   }
+  // }
+
   const { email, password } = req.body
 
   const user = await userModel.findOne({ email }).select("+password")

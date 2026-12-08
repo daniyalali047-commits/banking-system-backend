@@ -25,8 +25,8 @@ export const transaction = async (req, resp) => {
         })
     }
 
-    const fromaccounts = await useraccountmodel.findById(fromAccount)
-    const ToAccounts = await useraccountmodel.findById(toAccount)
+    const fromaccounts = await useraccountmodel.findById(fromAccount).populate("user", "email username")
+    const ToAccounts = await useraccountmodel.findById(toAccount).populate("user", "email username")
 
     if (!fromaccounts || !ToAccounts) {
         return resp.status(400).json({
@@ -85,7 +85,7 @@ export const transaction = async (req, resp) => {
         })
     }
 
-// 4 . Deriving sender bealnace from ledger
+// 4 . Deriving sender balance from ledger
 
 const balanceSummary = await ledgerModel.aggregate([
   {
@@ -150,7 +150,7 @@ return resp.status(400).json({
        type: "CREDIT",
        transaction: transaction._id
      }
-   ], { session })
+   ])
 
    transaction.status = "COMPLETED";
   await transaction.save({ session });
@@ -160,10 +160,15 @@ return resp.status(400).json({
   // Transaction committed -> success email 
   try {
     await sendTransactionCompleteEmail({
-      fromEmail: fromaccounts.email,
-      toEmail: ToAccounts.email,
-      amount: ammount,
+      fromAccount: fromaccounts._id,
+      fromName: fromaccounts.user?.username,
+      fromEmail: fromaccounts.user?.email,
+      toAccount: ToAccounts._id,
+      toName: ToAccounts.user?.username,
+      toEmail: ToAccounts.user?.email,
+      amount,
       transactionId: transaction._id,
+      currency: ToAccounts.currency,
     });
   } catch (mailError) {
     console.error("Success email error:", mailError.message);
@@ -179,10 +184,11 @@ return resp.status(400).json({
 
   try {
     await sendTransactionFailedEmail({
-      fromEmail: fromaccounts?.email,
-      toEmail: ToAccounts?.email,
-      amount: ammount,
+      fromEmail: fromaccounts?.user?.email,
+      toEmail: ToAccounts?.user?.email,
+      amount,
       reason: error.message,
+      currency: ToAccounts?.currency,
     });
   } catch (mailError) {
     console.error("Failed email error:", mailError.message);
@@ -207,13 +213,40 @@ export const initaialFundingForUser = async (req, resp) => {
     })
   }
 
-  const ToAccount = await useraccountmodel.findById(toAccount);
+  
+//Idempotency check and sending proper response on again doing transaction
+  const existingTransaction = await transactionModel.findOne({ idempotencykey });
+  
+  if (existingTransaction) {
+    if (existingTransaction.status === "COMPLETED") {
+      return resp.status(200).json({
+        message: "Transaction already processed",
+        transaction: existingTransaction,
+      });
+    }
+
+    if (existingTransaction.status === "PENDING") {
+      return resp.status(202).json({
+        message: "Transaction is in process",
+        transaction: existingTransaction,
+      });
+    }
+
+    return resp.status(409).json({
+      message: `Transaction cannot be retried because its status is ${existingTransaction.status}`,
+      transaction: existingTransaction,
+    });
+  }
+
+  const ToAccount = await useraccountmodel.findById(toAccount).populate("user", "email username");
 
   if (!ToAccount) {
     return resp.status(400).json({
       message: "ToAccount does not exist",
     });
   }
+
+  const toEmail = ToAccount.user?.email;
 
   const fromUserAccount = await useraccountmodel.findOne({
     user: req.user._id,
@@ -230,34 +263,51 @@ export const initaialFundingForUser = async (req, resp) => {
   const session = await mongoose.startSession()
   session.startTransaction()
 
-  const transaction = await transactionModel.create({
+  const transaction = new transactionModel({
+referenceId: randomUUID(),
 fromAccount:fromUserAccount._id,
 toAccount:ToAccount._id,
 amount,
 idempotencykey,
 status:"PENDING"
-  }, {session})
+  })
 
 
-  const debitLedgerEntries = await ledgerModel.create({
+  const debitLedgerEntries = await ledgerModel.create([{
     account:fromUserAccount._id,
     amount,
     type:"DEBIT",
     transaction:transaction._id
-  }, {session})
+  } ] , {session})
 
-  const creditLedgerEntries = await ledgerModel.create({
+  const creditLedgerEntries = await ledgerModel.create([{
     account:ToAccount._id,
      amount,
     type:"CREDIT",
     transaction:transaction._id
-  }, {session})
+  } ] , {session})
 
   transaction.status = "COMPLETED"
   await transaction.save({session})
 
   await session.commitTransaction()
   session.endSession()
+
+  try {
+    await sendTransactionCompleteEmail({
+      fromAccount: fromUserAccount._id,
+      fromName: req.user.username,
+      fromEmail: req.user.email,
+      toAccount: ToAccount._id,
+      toName: ToAccount.user?.username,
+      toEmail,
+      amount,
+      transactionId: transaction._id,
+      currency: ToAccount.currency,
+    });
+  } catch (mailError) {
+    console.error("Initial funding email error:", mailError.message);
+  }
 
   return resp.status(201).json({
     message:"Initial funding completed successfully",
