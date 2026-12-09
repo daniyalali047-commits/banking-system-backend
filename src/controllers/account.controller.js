@@ -1,28 +1,33 @@
 import { useraccountmodel } from "../models/user-acc-model.js";
-import { balanceSummary } from "../external-services/service1.js";
+import { balanceSummary } from "../external-services-balance-check/service1.js";
 import userModel from "../models/user-model.js";
 
 
-export const accountcreate = async(req , resp)=>{
-const user = req.user
+export const accountcreate = async (req, resp) => {
+    const userId = req.user._id;
+    const accountalreadyexist = await useraccountmodel.findOne({ user: userId });
 
-const account = await useraccountmodel.create({
-    user:user._id
+    if (accountalreadyexist) {
+        return resp.status(409).json({
+            message: "Bank Account already exist with the current Gmail address",
+            account: accountalreadyexist
+        });
+    }
 
-})
+    const account = await useraccountmodel.create({ user: userId });
 
-resp.status(201).json({
-    account
-})
+    resp.status(201).json({
+        account
+    });
 }
 
-export const getALLAccountsofUser = async(req , resp)=>{
+export const getALLAccountsofUser = async (req, resp) => {
 
-    const acounts = await useraccountmodel.find({user:req.user._id})
+    const acounts = await useraccountmodel.find({ user: req.user._id })
 
-    if(!acounts){
+    if (!acounts) {
         return resp.status(404).json({
-            message:"User-Account Not found"
+            message: "User-Account Not found"
         })
     }
     return resp.status(201).json({
@@ -32,26 +37,26 @@ export const getALLAccountsofUser = async(req , resp)=>{
     })
 }
 
-export const getUserAccountBalance = async (req , resp)=>{
-   const {accountId} = req.params
+export const getUserAccountBalance = async (req, resp) => {
+    const { accountId } = req.params
 
-  
 
-   const account = await useraccountmodel.findOne({
-    _id:accountId,
-    user:req.user._id,
-})
 
- if(!account){
-    return resp.status(404).json({
-        message:"Account Not found"
+    const account = await useraccountmodel.findOne({
+        _id: accountId,
+        user: req.user._id,
     })
-   }
 
-   const balancefetch = await balanceSummary(accountId)
-   
-   resp.status(200).json({
-    accountId:accountId,
-    balancefetch
-   })
+    if (!account) {
+        return resp.status(404).json({
+            message: "Account Not found"
+        })
+    }
+
+    const balancefetch = await balanceSummary(accountId)
+
+    resp.status(200).json({
+        accountId: accountId,
+        balancefetch
+    })
 }

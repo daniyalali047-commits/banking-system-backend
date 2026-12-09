@@ -4,6 +4,7 @@ import { ledgerModel } from "../models/ledgerSchema.js";
 import { useraccountmodel } from "../models/user-acc-model.js";
 import { sendTransactionCompleteEmail, sendTransactionFailedEmail } from "../services/welcome-email.js";
 import mongoose from 'mongoose'
+import { promises } from "dns";
 
 
 
@@ -50,8 +51,8 @@ export const transaction = async (req, resp) => {
 
       if (status === "COMPLETED") {
         return resp.status(200).json({
-          message: "Transaction already processed",
-          transaction: "transactionExistWithIdempotencykey",
+          message: "Transaction already processed with the same idempotencykey. For creating new one try with different idempotencykey",
+          transaction:transactionExistWithIdempotencykey
         });
       }
 
@@ -124,7 +125,6 @@ return resp.status(400).json({
 
  // 5 . Create transaction (PENDING)
  const session = await mongoose.startSession()
-
  try {
    session.startTransaction()
 
@@ -137,25 +137,28 @@ return resp.status(400).json({
      status: "PENDING"
    }], { session })
 
-   await ledgerModel.create([
-     {
-       account: fromaccounts._id,
-       amount,
-       transaction: transaction._id,
-       type: "DEBIT"
-     },
-     {
-       account: ToAccounts._id,
-       amount,
-       type: "CREDIT",
-       transaction: transaction._id
-     }
-   ])
+   await ledgerModel.create([{
+     account: fromaccounts._id,
+     amount,
+     transaction: transaction._id,
+     type: "DEBIT"
+   }], { session })
+
+   // Simulate a 100-second delay before creating the credit ledger entry.
+  //  await new Promise((resolve) => setTimeout(resolve, 15000)); // 15 seconds delay
+
+   await ledgerModel.create([{
+     account: ToAccounts._id,
+     amount,
+     type: "CREDIT",
+     transaction: transaction._id
+   }], { session })
 
    transaction.status = "COMPLETED";
   await transaction.save({ session });
 
   await session.commitTransaction();
+
 
   // Transaction committed -> success email 
   try {
@@ -178,7 +181,7 @@ return resp.status(400).json({
     message: "Transaction completed successfully",
     transaction,
   });
-} catch (error) {
+
   // Transaction fail/rollback -> failed/not-success email
   await session.abortTransaction();
 
@@ -203,6 +206,10 @@ return resp.status(400).json({
 }
 
 }
+
+
+
+
 
 export const initaialFundingForUser = async (req, resp) => {
   const { toAccount, amount, idempotencykey } = req.body;
@@ -293,6 +300,8 @@ status:"PENDING"
   await session.commitTransaction()
   session.endSession()
 
+
+  //Sending Emails
   try {
     await sendTransactionCompleteEmail({
       fromAccount: fromUserAccount._id,
