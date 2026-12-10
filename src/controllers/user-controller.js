@@ -2,7 +2,7 @@ import userModel from "../models/user-model.js";
 import jwt from "jsonwebtoken";
 import { sendWelcomeEmail } from "../services/welcome-email.js";
 import crypto from "crypto";
-
+import tokenBlacklistModel from "../models/token-blacklist-model.js";
 
 // Route => /api/auth/register
 export const UserRegisterController = async (req, resp) => {
@@ -147,7 +147,9 @@ resp.status(200).json({
     }
 
   } catch (error) {
-    error: error.message
+    resp.status(500).json({
+      error: error.message
+    })
   }
 
 
@@ -158,32 +160,7 @@ resp.status(200).json({
 //Route => /api/auth/login
 
 export const LoginController = async (req, resp) => {
-  // const authHeader = req.headers.authorization;
-  // const bearerToken =
-  //   authHeader && authHeader.startsWith("Bearer ")
-  //     ? authHeader.split(" ")[1]
-  //     : null;
-  // const existingToken = req.cookies?.token || bearerToken;
 
-  // if (existingToken) {
-  //   try {
-  //     const decodedToken = jwt.verify(existingToken, process.env.JWT_SECRET);
-  //     const loggedInUser = await userModel.findById(decodedToken.userId).select("-password");
-
-  //     if (loggedInUser) {
-  //       return resp.status(200).json({
-  //         message: "Already logged in",
-  //         user: {
-  //           _id: loggedInUser._id,
-  //           email: loggedInUser.email,
-  //           username: loggedInUser.username,
-  //         },
-  //       });
-  //     }
-  //   } catch {
-  //     // Invalid or expired tokens should not prevent a fresh login.
-  //   }
-  // }
 
   const { email, password } = req.body
 
@@ -215,4 +192,32 @@ export const LoginController = async (req, resp) => {
     token
   })
 
+}
+
+export const LogoutController = async (req, resp) => {
+  try{
+        const token = req.cookies.token;
+
+    if (!token) {
+      return resp.status(400).json({ message: "No token found in cookies" });
+    }
+resp.cookie("token", "")
+
+//Now we will add the token to the blacklist collection in the database
+
+const tokenblacklist = tokenBlacklistModel.create({ 
+  token : token
+
+});
+
+resp.status(200).json({
+  message: "Logout successful and token blacklisted"
+})
+  }
+  catch(err){
+resp.status(500).json({
+  message: "Error during logout",
+  error: err.message
+})
+  }
 }
